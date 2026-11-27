@@ -2,6 +2,17 @@ import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { getForbiddenMessage, isScopeAllowedForProvider } from '../auth.js';
 import {
+  getCachedChatResponse,
+  isResponseCacheActive,
+  makeResponseCacheKey,
+  prepareMessagesWithHermesMemory,
+  preparePromptWithHermesMemory,
+  recordConversationTurn,
+  resolveHermesFlags,
+  resolveSessionId,
+  setCachedChatResponse,
+} from '../hermes.js';
+import {
   executeLlamaCpp,
   executeLlamaCppStream,
   fetchLlamaDynamicModels,
@@ -100,7 +111,20 @@ llamaRouter.post('/api/chat', async (c) => {
     return c.json({ error: 'Missing required field: prompt' }, 400);
   }
 
-  const chatReq: ChatRequest = { ...body, provider: 'llamacpp' };
+  const sessionId = resolveSessionId(c, body);
+  const { memoryOverride, cacheOverride } = resolveHermesFlags(c, body);
+  const prepared = await preparePromptWithHermesMemory({
+    prompt: body.prompt,
+    sessionId,
+    memoryOverride,
+  });
+
+  const model = body.model || 'local-gguf';
+  const chatReq: ChatRequest = {
+    ...body,
+    prompt: prepared.effectivePrompt,
+    provider: 'llamacpp',
+  };
 
   if (chatReq.stream) {
     return streamSSE(c, async (stream) => {
@@ -113,9 +137,20 @@ llamaRouter.post('/api/chat', async (c) => {
           });
         },
         async (result) => {
+          await recordConversationTurn({
+            sessionId,
+            userMessage: body.prompt,
+            assistantMessage: result.response,
+            provider: 'llamacpp',
+            model,
+            memoryOverride,
+          });
           await stream.writeSSE({
             event: 'done',
-            data: JSON.stringify(result),
+            data: JSON.stringify({
+              ...result,
+              memory_applied: prepared.memoryApplied,
+            }),
           });
         },
         async (error) => {
@@ -128,8 +163,37 @@ llamaRouter.post('/api/chat', async (c) => {
     });
   }
 
+  const cacheCfg = await isResponseCacheActive(cacheOverride);
+  const cacheKey = cacheCfg.active
+    ? makeResponseCacheKey({
+        provider: 'llamacpp',
+        model,
+        prompt: prepared.effectivePrompt,
+        sessionId,
+      })
+    : '';
+  if (cacheCfg.active) {
+    const hit = getCachedChatResponse(cacheKey);
+    if (hit) {
+      return c.json({ ...hit, memory_applied: prepared.memoryApplied });
+    }
+  }
+
   const result = await executeLlamaCpp(chatReq);
-  return c.json(result);
+  if (result.success && result.response) {
+    if (cacheCfg.active) {
+      setCachedChatResponse(cacheKey, result, cacheCfg.ttlSeconds);
+    }
+    await recordConversationTurn({
+      sessionId,
+      userMessage: body.prompt,
+      assistantMessage: result.response,
+      provider: 'llamacpp',
+      model,
+      memoryOverride,
+    });
+  }
+  return c.json({ ...result, memory_applied: prepared.memoryApplied });
 });
 
 // POST /llama/v1/chat/completions (OpenAI Chat Completions - High Speed Streaming/Non-Streaming)
@@ -140,7 +204,45 @@ llamaRouter.post('/v1/chat/completions', async (c) => {
     return c.json({ error: 'Missing required field: messages' }, 400);
   }
 
-  return forwardLlamaChatCompletions(c, body);
+  const sessionId = resolveSessionId(c, body);
+  const { memoryOverride } = resolveHermesFlags(c, body);
+  const prepared = await prepareMessagesWithHermesMemory({
+    messages: body.messages,
+    sessionId,
+    memoryOverride,
+  });
+
+  if (prepared.memoryApplied) {
+    body.messages = prepared.effectiveMessages;
+  }
+
+  const response = await forwardLlamaChatCompletions(c, body);
+
+  if (!body.stream && sessionId && response.ok) {
+    try {
+      const cloned = response.clone();
+      const data = (await cloned.json()) as any;
+      const assistantText =
+        data?.choices?.[0]?.message?.content ||
+        data?.choices?.[0]?.message?.reasoning_content ||
+        '';
+      const lastUserMsg =
+        [...body.messages].reverse().find((m: any) => m.role === 'user')?.content ||
+        '';
+      if (assistantText && lastUserMsg) {
+        await recordConversationTurn({
+          sessionId,
+          userMessage: lastUserMsg,
+          assistantMessage: assistantText,
+          provider: 'llamacpp',
+          model: body.model || 'llamacpp',
+          memoryOverride,
+        });
+      }
+    } catch {}
+  }
+
+  return response;
 });
 
 // POST /llama/v1/completions (OpenAI Legacy Text Completions - High Speed Streaming/Non-Streaming)

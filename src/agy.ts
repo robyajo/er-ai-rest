@@ -215,6 +215,30 @@ export async function executeAgyStream(
 
 export const SUPPORTED_MODELS: ModelInfo[] = [
   {
+    id: 'gemini-4-hydrogen-high',
+    name: 'Gemini 4 Hydrogen (High)',
+    provider: 'agy',
+    description: 'Google Antigravity Gemini 4 Hydrogen with high reasoning',
+  },
+  {
+    id: 'gemini-4-hydrogen-xhigh',
+    name: 'Gemini 4 Hydrogen (XHigh)',
+    provider: 'agy',
+    description: 'Google Antigravity Gemini 4 Hydrogen with extra-high reasoning',
+  },
+  {
+    id: 'gemini-4-hydrogen-medium',
+    name: 'Gemini 4 Hydrogen (Medium)',
+    provider: 'agy',
+    description: 'Google Antigravity Gemini 4 Hydrogen with medium reasoning',
+  },
+  {
+    id: 'gemini-4-hydrogen-low',
+    name: 'Gemini 4 Hydrogen (Low)',
+    provider: 'agy',
+    description: 'Google Antigravity Gemini 4 Hydrogen with low reasoning',
+  },
+  {
     id: 'gemini-3.8-flash-high',
     name: 'Gemini 3.8 Flash (High)',
     provider: 'agy',
@@ -254,7 +278,16 @@ export const SUPPORTED_MODELS: ModelInfo[] = [
 
 let cachedAgyModels: ModelInfo[] | null = null;
 let lastAgyFetchTime = 0;
-const AGY_CACHE_TTL_MS = 60_000; // 1 minute TTL cache
+let inFlightAgyFetch: Promise<ModelInfo[]> | null = null;
+const AGY_CACHE_TTL_MS = 5 * 60_000; // 5 minute TTL cache
+const AGY_DISCOVERY_TIMEOUT_MS = 18_000; // `agy models` typically takes ~8-12s
+
+/**
+ * Warm Antigravity model cache in background without blocking requests.
+ */
+export function warmAgyModelsCache(): void {
+  fetchAgyDynamicModels(false).catch(() => {});
+}
 
 /**
  * Dynamically queries available models from `agy models` CLI
@@ -265,65 +298,81 @@ export async function fetchAgyDynamicModels(forceFresh = false): Promise<ModelIn
     return cachedAgyModels;
   }
 
-  const binary = getAgyBinary();
-  return new Promise((resolve) => {
-    const proc = spawn(binary, ['models'], {
-      env: { ...process.env, TERM: 'dumb' },
-    });
+  if (inFlightAgyFetch && !forceFresh) {
+    return inFlightAgyFetch;
+  }
 
-    let stdout = '';
-    proc.stdout.on('data', (d) => {
-      stdout += d.toString();
-    });
+  const runFetch = (): Promise<ModelInfo[]> => {
+    const binary = getAgyBinary();
+    return new Promise((resolve) => {
+      const proc = spawn(binary, ['models'], {
+        env: { ...process.env, TERM: 'dumb' },
+      });
 
-    const timer = setTimeout(() => {
-      try {
-        proc.kill('SIGTERM');
-      } catch {}
-      resolve(cachedAgyModels || SUPPORTED_MODELS);
-    }, 4000);
+      let stdout = '';
+      proc.stdout.on('data', (d) => {
+        stdout += d.toString();
+      });
 
-    proc.on('close', (code) => {
-      clearTimeout(timer);
-      if (code === 0 && stdout) {
-        const clean = stdout
-          .replace(/\u001b\[[0-9;]*m/g, '')
-          .replace(/[\r\n]+/g, '\n');
+      const timer = setTimeout(() => {
+        try {
+          proc.kill('SIGTERM');
+        } catch {}
+        resolve(cachedAgyModels || SUPPORTED_MODELS);
+      }, AGY_DISCOVERY_TIMEOUT_MS);
 
-        const parsedModels: ModelInfo[] = [];
-        const lines = clean.split('\n');
+      proc.on('close', (code) => {
+        clearTimeout(timer);
+        if (code === 0 && stdout) {
+          const clean = stdout
+            .replace(/\u001b\[[0-9;]*m/g, '')
+            .replace(/[\r\n]+/g, '\n');
 
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed.includes('Fetching available models')) continue;
+          const parsedModels: ModelInfo[] = [];
+          const seenIds = new Set<string>();
+          const lines = clean.split('\n');
 
-          const match = trimmed.match(/^([a-zA-Z0-9._-]+)\s+(.+)$/);
-          if (match) {
-            const id = match[1];
-            const name = match[2].trim();
-            parsedModels.push({
-              id,
-              name,
-              provider: 'agy',
-              description: `Live cloud model from Antigravity: ${name}`,
-            });
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.includes('Fetching available models')) continue;
+
+            const match = trimmed.match(/^([a-zA-Z0-9._-]+)\s+(.+)$/);
+            if (match) {
+              const id = match[1];
+              const name = match[2].trim();
+              if (!seenIds.has(id)) {
+                seenIds.add(id);
+                parsedModels.push({
+                  id,
+                  name,
+                  provider: 'agy',
+                  description: `Live cloud model from Antigravity: ${name}`,
+                });
+              }
+            }
+          }
+
+          if (parsedModels.length > 0) {
+            cachedAgyModels = parsedModels;
+            lastAgyFetchTime = Date.now();
+            resolve(parsedModels);
+            return;
           }
         }
 
-        if (parsedModels.length > 0) {
-          cachedAgyModels = parsedModels;
-          lastAgyFetchTime = now;
-          resolve(parsedModels);
-          return;
-        }
-      }
+        resolve(cachedAgyModels || SUPPORTED_MODELS);
+      });
 
-      resolve(cachedAgyModels || SUPPORTED_MODELS);
+      proc.on('error', () => {
+        clearTimeout(timer);
+        resolve(cachedAgyModels || SUPPORTED_MODELS);
+      });
     });
+  };
 
-    proc.on('error', () => {
-      clearTimeout(timer);
-      resolve(cachedAgyModels || SUPPORTED_MODELS);
-    });
+  inFlightAgyFetch = runFetch().finally(() => {
+    inFlightAgyFetch = null;
   });
+
+  return inFlightAgyFetch;
 }

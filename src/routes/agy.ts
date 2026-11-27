@@ -5,9 +5,19 @@ import {
   executeAgy,
   executeAgyStream,
   fetchAgyDynamicModels,
-  SUPPORTED_MODELS,
 } from '../agy.js';
 import { getForbiddenMessage, isScopeAllowedForProvider } from '../auth.js';
+import {
+  getCachedChatResponse,
+  isResponseCacheActive,
+  makeResponseCacheKey,
+  prepareMessagesWithHermesMemory,
+  preparePromptWithHermesMemory,
+  recordConversationTurn,
+  resolveHermesFlags,
+  resolveSessionId,
+  setCachedChatResponse,
+} from '../hermes.js';
 import {
   formatOpenAIChunk,
   formatOpenAIResponse,
@@ -78,8 +88,21 @@ agyRouter.post('/api/chat', async (c) => {
     return c.json({ error: 'Missing required field: prompt' }, 400);
   }
 
-  // Force agy provider
-  const chatReq: ChatRequest = { ...body, provider: 'agy' };
+  const sessionId = resolveSessionId(c, body);
+  const { memoryOverride, cacheOverride } = resolveHermesFlags(c, body);
+  const prepared = await preparePromptWithHermesMemory({
+    prompt: body.prompt,
+    sessionId,
+    memoryOverride,
+  });
+
+  const model = body.model || 'gemini-3.8-flash-high';
+  const chatReq: ChatRequest = {
+    ...body,
+    prompt: prepared.effectivePrompt,
+    conversation_id: body.conversation_id,
+    provider: 'agy',
+  };
 
   if (chatReq.stream) {
     return streamSSE(c, async (stream) => {
@@ -92,9 +115,20 @@ agyRouter.post('/api/chat', async (c) => {
           });
         },
         async (result) => {
+          await recordConversationTurn({
+            sessionId,
+            userMessage: body.prompt,
+            assistantMessage: result.response,
+            provider: 'agy',
+            model,
+            memoryOverride,
+          });
           await stream.writeSSE({
             event: 'done',
-            data: JSON.stringify(result),
+            data: JSON.stringify({
+              ...result,
+              memory_applied: prepared.memoryApplied,
+            }),
           });
         },
         async (error) => {
@@ -107,8 +141,37 @@ agyRouter.post('/api/chat', async (c) => {
     });
   }
 
+  const cacheCfg = await isResponseCacheActive(cacheOverride);
+  const cacheKey = cacheCfg.active
+    ? makeResponseCacheKey({
+        provider: 'agy',
+        model,
+        prompt: prepared.effectivePrompt,
+        sessionId,
+      })
+    : '';
+  if (cacheCfg.active) {
+    const hit = getCachedChatResponse(cacheKey);
+    if (hit) {
+      return c.json({ ...hit, memory_applied: prepared.memoryApplied });
+    }
+  }
+
   const result = await executeAgy(chatReq);
-  return c.json(result);
+  if (result.success && result.response) {
+    if (cacheCfg.active) {
+      setCachedChatResponse(cacheKey, result, cacheCfg.ttlSeconds);
+    }
+    await recordConversationTurn({
+      sessionId,
+      userMessage: body.prompt,
+      assistantMessage: result.response,
+      provider: 'agy',
+      model,
+      memoryOverride,
+    });
+  }
+  return c.json({ ...result, memory_applied: prepared.memoryApplied });
 });
 
 // POST /agy/v1/chat/completions
@@ -119,9 +182,19 @@ agyRouter.post('/v1/chat/completions', async (c) => {
     return c.json({ error: 'Missing required field: messages' }, 400);
   }
 
-  const prompt = messagesToPrompt(body.messages);
+  const sessionId = resolveSessionId(c, body);
+  const { memoryOverride, cacheOverride } = resolveHermesFlags(c, body);
+  const prepared = await prepareMessagesWithHermesMemory({
+    messages: body.messages,
+    sessionId,
+    memoryOverride,
+  });
+
+  const prompt = messagesToPrompt(prepared.effectiveMessages);
   const model = body.model || 'gemini-3.8-flash-high';
   const reqId = `chatcmpl-${randomUUID()}`;
+  const lastUserMsg =
+    [...body.messages].reverse().find((m) => m.role === 'user')?.content || '';
 
   if (body.stream) {
     return streamSSE(c, async (stream) => {
@@ -138,7 +211,15 @@ agyRouter.post('/v1/chat/completions', async (c) => {
             data: JSON.stringify(formatOpenAIChunk(reqId, model, delta, null)),
           });
         },
-        async () => {
+        async (result) => {
+          await recordConversationTurn({
+            sessionId,
+            userMessage: lastUserMsg,
+            assistantMessage: result.response,
+            provider: 'agy',
+            model,
+            memoryOverride,
+          });
           await stream.writeSSE({
             data: JSON.stringify(formatOpenAIChunk(reqId, model, '', 'stop')),
           });
@@ -160,6 +241,22 @@ agyRouter.post('/v1/chat/completions', async (c) => {
     });
   }
 
+  const cacheCfg = await isResponseCacheActive(cacheOverride);
+  const cacheKey = cacheCfg.active
+    ? makeResponseCacheKey({
+        provider: 'agy',
+        model,
+        prompt,
+        sessionId,
+      })
+    : '';
+  if (cacheCfg.active) {
+    const hit = getCachedChatResponse(cacheKey);
+    if (hit) {
+      return c.json(formatOpenAIResponse(reqId, model, hit.response, hit.usage));
+    }
+  }
+
   const result = await executeAgy({ prompt, model, stream: false });
 
   if (!result.success && result.error) {
@@ -173,6 +270,18 @@ agyRouter.post('/v1/chat/completions', async (c) => {
       500
     );
   }
+
+  if (cacheCfg.active) {
+    setCachedChatResponse(cacheKey, result, cacheCfg.ttlSeconds);
+  }
+  await recordConversationTurn({
+    sessionId,
+    userMessage: lastUserMsg,
+    assistantMessage: result.response,
+    provider: 'agy',
+    model,
+    memoryOverride,
+  });
 
   return c.json(
     formatOpenAIResponse(reqId, model, result.response, result.usage)

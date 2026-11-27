@@ -174,10 +174,41 @@ async function runTestSuite() {
   // 4. MODULAR ANTIGRAVITY (AGY) ENDPOINTS
   console.log(`\n${colors.bold}${colors.yellow}4. Antigravity Modular Routes (/agy/*)${colors.reset}`);
   const rAgyModels = await executeRequest('GET', '/agy/models', MASTER_KEY);
-  record('AGY', 'AGY Models (/agy/models)', 'GET', '/agy/models', 200, rAgyModels);
+  record('AGY', 'AGY Models (/agy/models)', 'GET', '/agy/models', 200, rAgyModels, (r) =>
+    Array.isArray(r.data?.models) && r.data.models.some((m: any) => m.id === 'gemini-4-hydrogen-high')
+  );
 
   const rAgyV1Models = await executeRequest('GET', '/agy/v1/models', MASTER_KEY);
-  record('AGY', 'AGY OpenAI Models (/agy/v1/models)', 'GET', '/agy/v1/models', 200, rAgyV1Models, (r) => Array.isArray(r.data?.data));
+  record('AGY', 'AGY OpenAI Models (/agy/v1/models)', 'GET', '/agy/v1/models', 200, rAgyV1Models, (r) =>
+    Array.isArray(r.data?.data) && r.data.data.some((m: any) => m.id === 'gemini-4-hydrogen-high')
+  );
+
+  // 4b. HERMES INTEGRATION, MEMORY & NEON DB CONFIG ENDPOINTS
+  console.log(`\n${colors.bold}${colors.yellow}4b. Hermes Integration & Neon DB Config (/hermes/*)${colors.reset}`);
+  const rHermesStatus = await executeRequest('GET', '/hermes/status', MASTER_KEY);
+  record('Hermes', 'Hermes & Neon DB Status (/hermes/status)', 'GET', '/hermes/status', 200, rHermesStatus, (r) =>
+    r.data?.database?.connected === true
+  );
+
+  const rHermesConfigGet = await executeRequest('GET', '/hermes/config', MASTER_KEY);
+  record('Hermes', 'Get Hermes Config (/hermes/config)', 'GET', '/hermes/config', 200, rHermesConfigGet, (r) =>
+    r.data?.config?.id === 'default'
+  );
+
+  const rHermesMemory = await executeRequest('GET', '/hermes/memory', MASTER_KEY);
+  record('Hermes', 'Get Hermes Memory (/hermes/memory)', 'GET', '/hermes/memory', 200, rHermesMemory, (r) =>
+    typeof r.data?.memory_md === 'string' && typeof r.data?.user_md === 'string'
+  );
+
+  const rHermesSync = await executeRequest('POST', '/hermes/memory/sync', MASTER_KEY, {});
+  record('Hermes', 'Sync Hermes Memory to Neon DB (/hermes/memory/sync)', 'POST', '/hermes/memory/sync', 200, rHermesSync, (r) =>
+    r.data?.persisted_to_db === true
+  );
+
+  const rHermesSessions = await executeRequest('GET', '/hermes/sessions', MASTER_KEY);
+  record('Hermes', 'List Conversation Sessions (/hermes/sessions)', 'GET', '/hermes/sessions', 200, rHermesSessions, (r) =>
+    Array.isArray(r.data?.sessions)
+  );
 
   // 5. MODULAR LLAMA.CPP ENDPOINTS
   console.log(`\n${colors.bold}${colors.yellow}5. Llama.cpp Modular Routes (/llama/*)${colors.reset}`);

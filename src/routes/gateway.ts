@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { randomUUID } from 'node:crypto';
 import {
@@ -7,6 +7,25 @@ import {
   fetchAgyDynamicModels,
 } from '../agy.js';
 import { getForbiddenMessage, isScopeAllowedForProvider } from '../auth.js';
+import { checkDbHealth } from '../db/index.js';
+import {
+  executeHermes,
+  executeHermesStream,
+  getCachedChatResponse,
+  getHermesConfig,
+  getHermesModels,
+  getRawHermesConfig,
+  isHermesTarget,
+  isResponseCacheActive,
+  makeResponseCacheKey,
+  prepareMessagesWithHermesMemory,
+  preparePromptWithHermesMemory,
+  recordConversationTurn,
+  resolveHermesFlags,
+  resolveSessionId,
+  setCachedChatResponse,
+  updateHermesConfig,
+} from '../hermes.js';
 import {
   executeLlamaCpp,
   executeLlamaCppStream,
@@ -28,6 +47,7 @@ import {
 import type {
   AuthScope,
   ChatRequest,
+  HermesConfigUpdate,
   ModelInfo,
   OpenAIChatRequest,
   OpenAICompletionRequest,
@@ -41,11 +61,12 @@ type Env = {
 
 export const gatewayRouter = new Hono<Env>();
 
-// Helper: Dynamically discover all live models from Antigravity and llama.cpp
+// Helper: Dynamically discover all live models from Antigravity, llama.cpp, and optional Hermes
 export async function getAllAvailableModels(fresh = false): Promise<ModelInfo[]> {
-  const [agyModels, llamaModels] = await Promise.all([
+  const [agyModels, llamaModels, hermesCfg] = await Promise.all([
     fetchAgyDynamicModels(fresh),
     fetchLlamaDynamicModels(fresh),
+    getRawHermesConfig(),
   ]);
 
   const modelsMap = new Map<string, ModelInfo>();
@@ -55,20 +76,29 @@ export async function getAllAvailableModels(fresh = false): Promise<ModelInfo[]>
   for (const m of llamaModels) {
     modelsMap.set(m.id, m);
   }
+  if (hermesCfg.enabled && hermesCfg.hermesProviderEnabled) {
+    for (const m of getHermesModels()) {
+      modelsMap.set(m.id, m);
+    }
+  }
 
   return Array.from(modelsMap.values());
 }
 
 // GET / — Service Info & Architecture Overview
 gatewayRouter.get('/', async (c) => {
-  const llamaServerUp = await isLlamaServerReachable();
+  const [llamaServerUp, dbHealth, hermesCfg] = await Promise.all([
+    isLlamaServerReachable(),
+    checkDbHealth(),
+    getRawHermesConfig(),
+  ]);
   const localGgufs = scanAllLocalGgufFiles();
 
   return c.json({
     service: 'er-ai-rest',
     description:
-      'Universal REST & OpenAI-compatible API gateway for Antigravity (Cloud) & llama.cpp (Local GGUF)',
-    version: '1.5.0',
+      'Universal REST & OpenAI-compatible API gateway for Antigravity (Cloud), llama.cpp (Local GGUF), and optional Hermes Memory/Agent',
+    version: '1.6.0',
     modules: {
       antigravity: {
         route_prefix: '/agy',
@@ -95,6 +125,25 @@ gatewayRouter.get('/', async (c) => {
           'POST /llama/completion',
         ],
       },
+      hermes: {
+        route_prefix: '/hermes',
+        description: 'Optional Hermes memory, conversation continuity, and agent provider persisted in Neon Postgres',
+        endpoints: [
+          'GET /hermes/status',
+          'GET /hermes/config',
+          'PUT /hermes/config',
+          'PATCH /hermes/config',
+          'POST /hermes/config/reset',
+          'GET /hermes/memory',
+          'POST /hermes/memory/sync',
+          'PUT /hermes/memory',
+          'GET /hermes/sessions',
+          'GET /hermes/sessions/:id',
+          'DELETE /hermes/sessions/:id',
+          'POST /hermes/api/chat',
+          'POST /hermes/v1/chat/completions',
+        ],
+      },
       unified_gateway: {
         route_prefix: '/',
         description: 'Unified smart gateway with dynamic multi-engine routing',
@@ -102,6 +151,8 @@ gatewayRouter.get('/', async (c) => {
           'GET /models',
           'GET /v1/models',
           'GET /api/models',
+          'GET /api/config/hermes',
+          'PUT /api/config/hermes',
           'POST /api/chat',
           'POST /v1/chat/completions',
           'POST /v1/completions',
@@ -110,7 +161,7 @@ gatewayRouter.get('/', async (c) => {
       },
     },
     auth_modes: {
-      master_key: 'Grants access to all models (Antigravity & llama.cpp)',
+      master_key: 'Grants access to all models (Antigravity, llama.cpp & Hermes)',
       agy_api_key: 'Restricted strictly to Antigravity (/agy and cloud models)',
       llama_api_key: 'Restricted strictly to llama.cpp (/llama and local models)',
     },
@@ -124,13 +175,24 @@ gatewayRouter.get('/', async (c) => {
         discovery: 'filesystem_gguf_scan',
         local_files_detected: localGgufs.length,
       },
+      hermes: {
+        enabled: hermesCfg.enabled,
+        memory_enabled: hermesCfg.memoryEnabled,
+        provider_enabled: hermesCfg.hermesProviderEnabled,
+      },
     },
+    database: dbHealth,
   });
 });
 
 // GET /health — Health check
 gatewayRouter.get('/health', async (c) => {
-  const llamaServerUp = await isLlamaServerReachable();
+  const [llamaServerUp, dbHealth, hermesCfg] = await Promise.all([
+    isLlamaServerReachable(),
+    checkDbHealth(),
+    getRawHermesConfig(),
+  ]);
+
   return c.json({
     service: 'er-ai-rest',
     status: 'ok',
@@ -138,9 +200,81 @@ gatewayRouter.get('/health', async (c) => {
     providers: {
       agy: true,
       llamacpp_server: llamaServerUp,
+      hermes: {
+        enabled: hermesCfg.enabled,
+        memory_enabled: hermesCfg.memoryEnabled,
+        provider_enabled: hermesCfg.hermesProviderEnabled,
+      },
     },
+    database: dbHealth,
   });
 });
+
+// Convenience aliases for Hermes configuration: /api/config/hermes
+gatewayRouter.get('/api/config/hermes', async (c) => {
+  const scope = c.get('authScope');
+  if (!isScopeAllowedForProvider(scope, 'hermes')) {
+    return c.json(
+      {
+        error: {
+          message: getForbiddenMessage(scope, 'hermes'),
+          type: 'permission_denied',
+          code: 'forbidden_provider',
+        },
+      },
+      403
+    );
+  }
+  const fresh = c.req.query('fresh') === 'true';
+  const [config, dbHealth] = await Promise.all([
+    getHermesConfig(fresh),
+    checkDbHealth(),
+  ]);
+  return c.json({ config, database: dbHealth });
+});
+
+async function handleApiHermesConfigUpdate(c: Context) {
+  const scope = c.get('authScope');
+  if (!isScopeAllowedForProvider(scope, 'hermes')) {
+    return c.json(
+      {
+        error: {
+          message: getForbiddenMessage(scope, 'hermes'),
+          type: 'permission_denied',
+          code: 'forbidden_provider',
+        },
+      },
+      403
+    );
+  }
+
+  const body = await c.req.json<HermesConfigUpdate>().catch(() => null);
+  if (!body || typeof body !== 'object') {
+    return c.json({ error: 'Invalid JSON configuration payload' }, 400);
+  }
+
+  try {
+    const result = await updateHermesConfig(body);
+    return c.json({
+      success: true,
+      persisted_to_db: result.persistedToDb,
+      config: result.config,
+    });
+  } catch (err: any) {
+    return c.json(
+      {
+        error: {
+          message: err?.message || 'Invalid Hermes configuration',
+          type: 'invalid_request_error',
+        },
+      },
+      400
+    );
+  }
+}
+
+gatewayRouter.put('/api/config/hermes', handleApiHermesConfigUpdate);
+gatewayRouter.patch('/api/config/hermes', handleApiHermesConfigUpdate);
 
 // GET /api/models — Comprehensive Dynamic Model Breakdown
 gatewayRouter.get('/api/models', async (c) => {
@@ -151,6 +285,7 @@ gatewayRouter.get('/api/models', async (c) => {
 
   const agyCount = models.filter((m) => m.provider === 'agy').length;
   const llamaCount = models.filter((m) => m.provider === 'llamacpp').length;
+  const hermesCount = models.filter((m) => m.provider === 'hermes').length;
 
   return c.json({
     total: models.length,
@@ -159,6 +294,7 @@ gatewayRouter.get('/api/models', async (c) => {
     breakdown: {
       antigravity: { count: agyCount, source: 'agy_models_cli_live' },
       llamacpp: { count: llamaCount, source: 'local_gguf_and_server_discovery' },
+      hermes: { count: hermesCount, source: 'optional_hermes_agent' },
     },
     models,
   });
@@ -186,13 +322,32 @@ gatewayRouter.get('/v1/models', async (c) => {
       id: m.id,
       object: 'model',
       created: 1793568000,
-      owned_by: m.provider === 'llamacpp' ? 'llama.cpp' : 'google-antigravity',
+      owned_by:
+        m.provider === 'llamacpp'
+          ? 'llama.cpp'
+          : m.provider === 'hermes'
+          ? 'hermes-agent'
+          : 'google-antigravity',
       name: m.name,
       description: m.description,
       provider: m.provider,
     })),
   });
 });
+
+function resolveTargetProvider(
+  scope: AuthScope,
+  model?: string,
+  provider?: string
+): 'agy' | 'llamacpp' | 'hermes' {
+  if (isHermesTarget(model, provider) || scope === 'hermes') {
+    return 'hermes';
+  }
+  if (isLlamaCppTarget(model, provider) || scope === 'llamacpp') {
+    return 'llamacpp';
+  }
+  return 'agy';
+}
 
 // POST /api/chat — Unified Direct Chat API
 gatewayRouter.post('/api/chat', async (c) => {
@@ -203,8 +358,7 @@ gatewayRouter.post('/api/chat', async (c) => {
   }
 
   const scope = c.get('authScope');
-  const isLlama = isLlamaCppTarget(body.model, body.provider) || scope === 'llamacpp';
-  const targetProvider: 'agy' | 'llamacpp' = isLlama ? 'llamacpp' : 'agy';
+  const targetProvider = resolveTargetProvider(scope, body.model, body.provider);
 
   if (!isScopeAllowedForProvider(scope, targetProvider)) {
     return c.json(
@@ -218,6 +372,46 @@ gatewayRouter.post('/api/chat', async (c) => {
       403
     );
   }
+
+  if (targetProvider === 'hermes') {
+    const hermesCfg = await getRawHermesConfig();
+    if (!hermesCfg.enabled || !hermesCfg.hermesProviderEnabled) {
+      return c.json(
+        {
+          error: {
+            message:
+              'Hermes provider is disabled. Enable `enabled` and `hermes_provider_enabled` via PUT /hermes/config.',
+            type: 'permission_denied',
+            code: 'hermes_provider_disabled',
+          },
+        },
+        403
+      );
+    }
+  }
+
+  const sessionId = resolveSessionId(c, body);
+  const { memoryOverride, cacheOverride } = resolveHermesFlags(c, body);
+  const prepared = await preparePromptWithHermesMemory({
+    prompt: body.prompt,
+    sessionId,
+    memoryOverride,
+  });
+
+  const effectiveBody: ChatRequest = {
+    ...body,
+    prompt: prepared.effectivePrompt,
+    conversation_id:
+      targetProvider === 'hermes' ? sessionId : body.conversation_id,
+  };
+
+  const modelLabel =
+    body.model ||
+    (targetProvider === 'agy'
+      ? 'gemini-3.8-flash-high'
+      : targetProvider === 'hermes'
+      ? 'hermes-agent'
+      : 'local-gguf');
 
   if (body.stream) {
     return streamSSE(c, async (stream) => {
@@ -229,9 +423,20 @@ gatewayRouter.post('/api/chat', async (c) => {
       };
 
       const onDone = async (result: any) => {
+        await recordConversationTurn({
+          sessionId,
+          userMessage: body.prompt,
+          assistantMessage: result.response || '',
+          provider: targetProvider,
+          model: modelLabel,
+          memoryOverride,
+        });
         await stream.writeSSE({
           event: 'done',
-          data: JSON.stringify(result),
+          data: JSON.stringify({
+            ...result,
+            memory_applied: prepared.memoryApplied,
+          }),
         });
       };
 
@@ -242,16 +447,54 @@ gatewayRouter.post('/api/chat', async (c) => {
         });
       };
 
-      if (isLlama) {
-        await executeLlamaCppStream(body, onDelta, onDone, onError);
+      if (targetProvider === 'llamacpp') {
+        await executeLlamaCppStream(effectiveBody, onDelta, onDone, onError);
+      } else if (targetProvider === 'hermes') {
+        await executeHermesStream(effectiveBody, onDelta, onDone, onError);
       } else {
-        await executeAgyStream(body, onDelta, onDone, onError);
+        await executeAgyStream(effectiveBody, onDelta, onDone, onError);
       }
     });
   }
 
-  const result = isLlama ? await executeLlamaCpp(body) : await executeAgy(body);
-  return c.json(result);
+  const cacheCfg = await isResponseCacheActive(cacheOverride);
+  const cacheKey = cacheCfg.active
+    ? makeResponseCacheKey({
+        provider: targetProvider,
+        model: modelLabel,
+        prompt: prepared.effectivePrompt,
+        sessionId,
+      })
+    : '';
+  if (cacheCfg.active) {
+    const hit = getCachedChatResponse(cacheKey);
+    if (hit) {
+      return c.json({ ...hit, memory_applied: prepared.memoryApplied });
+    }
+  }
+
+  const result =
+    targetProvider === 'llamacpp'
+      ? await executeLlamaCpp(effectiveBody)
+      : targetProvider === 'hermes'
+      ? await executeHermes(effectiveBody)
+      : await executeAgy(effectiveBody);
+
+  if (result.success && result.response) {
+    if (cacheCfg.active) {
+      setCachedChatResponse(cacheKey, result, cacheCfg.ttlSeconds);
+    }
+    await recordConversationTurn({
+      sessionId,
+      userMessage: body.prompt,
+      assistantMessage: result.response,
+      provider: targetProvider,
+      model: modelLabel,
+      memoryOverride,
+    });
+  }
+
+  return c.json({ ...result, memory_applied: prepared.memoryApplied });
 });
 
 // POST /v1/chat/completions — Unified OpenAI-Compatible Chat Completions API
@@ -263,8 +506,7 @@ gatewayRouter.post('/v1/chat/completions', async (c) => {
   }
 
   const scope = c.get('authScope');
-  const isLlama = isLlamaCppTarget(body.model, body.provider) || scope === 'llamacpp';
-  const targetProvider: 'agy' | 'llamacpp' = isLlama ? 'llamacpp' : 'agy';
+  const targetProvider = resolveTargetProvider(scope, body.model, body.provider);
 
   if (!isScopeAllowedForProvider(scope, targetProvider)) {
     return c.json(
@@ -279,14 +521,68 @@ gatewayRouter.post('/v1/chat/completions', async (c) => {
     );
   }
 
-  // High-performance direct proxy for llama.cpp targets
-  if (isLlama) {
-    return forwardLlamaChatCompletions(c, body);
+  if (targetProvider === 'hermes') {
+    const hermesCfg = await getRawHermesConfig();
+    if (!hermesCfg.enabled || !hermesCfg.hermesProviderEnabled) {
+      return c.json(
+        {
+          error: {
+            message:
+              'Hermes provider is disabled. Enable `enabled` and `hermes_provider_enabled` via PUT /hermes/config.',
+            type: 'permission_denied',
+            code: 'hermes_provider_disabled',
+          },
+        },
+        403
+      );
+    }
   }
 
-  // Antigravity (Cloud) routing
-  const prompt = messagesToPrompt(body.messages);
-  const model = body.model || 'gemini-3.8-flash-high';
+  const sessionId = resolveSessionId(c, body);
+  const { memoryOverride, cacheOverride } = resolveHermesFlags(c, body);
+  const prepared = await prepareMessagesWithHermesMemory({
+    messages: body.messages,
+    sessionId,
+    memoryOverride,
+  });
+
+  const lastUserMsg =
+    [...body.messages].reverse().find((m) => m.role === 'user')?.content || '';
+
+  // High-performance direct proxy for llama.cpp targets
+  if (targetProvider === 'llamacpp') {
+    if (prepared.memoryApplied) {
+      body.messages = prepared.effectiveMessages;
+    }
+    const response = await forwardLlamaChatCompletions(c, body);
+
+    if (!body.stream && sessionId && response.ok && lastUserMsg) {
+      try {
+        const cloned = response.clone();
+        const data = (await cloned.json()) as any;
+        const assistantText =
+          data?.choices?.[0]?.message?.content ||
+          data?.choices?.[0]?.message?.reasoning_content ||
+          '';
+        if (assistantText) {
+          await recordConversationTurn({
+            sessionId,
+            userMessage: lastUserMsg,
+            assistantMessage: assistantText,
+            provider: 'llamacpp',
+            model: body.model || 'llamacpp',
+            memoryOverride,
+          });
+        }
+      } catch {}
+    }
+    return response;
+  }
+
+  const prompt = messagesToPrompt(prepared.effectiveMessages);
+  const model =
+    body.model ||
+    (targetProvider === 'hermes' ? 'hermes-agent' : 'gemini-3.8-flash-high');
   const reqId = `chatcmpl-${randomUUID()}`;
 
   if (body.stream) {
@@ -303,7 +599,15 @@ gatewayRouter.post('/v1/chat/completions', async (c) => {
         });
       };
 
-      const onDone = async () => {
+      const onDone = async (result: any) => {
+        await recordConversationTurn({
+          sessionId,
+          userMessage: lastUserMsg,
+          assistantMessage: result?.response || '',
+          provider: targetProvider,
+          model,
+          memoryOverride,
+        });
         await stream.writeSSE({
           data: JSON.stringify(formatOpenAIChunk(reqId, model, '', 'stop')),
         });
@@ -317,7 +621,7 @@ gatewayRouter.post('/v1/chat/completions', async (c) => {
           data: JSON.stringify({
             error: {
               message: error,
-              type: 'agy_error',
+              type: targetProvider === 'hermes' ? 'hermes_error' : 'agy_error',
             },
           }),
         });
@@ -328,37 +632,76 @@ gatewayRouter.post('/v1/chat/completions', async (c) => {
 
       const chatReq: ChatRequest = {
         prompt,
+        messages: prepared.effectiveMessages,
         model,
+        conversation_id: targetProvider === 'hermes' ? sessionId : undefined,
         stream: true,
         temperature: body.temperature,
         max_tokens: body.max_tokens,
       };
 
-      await executeAgyStream(chatReq, onDelta, onDone, onError);
+      if (targetProvider === 'hermes') {
+        await executeHermesStream(chatReq, onDelta, onDone, onError);
+      } else {
+        await executeAgyStream(chatReq, onDelta, onDone, onError);
+      }
     });
+  }
+
+  const cacheCfg = await isResponseCacheActive(cacheOverride);
+  const cacheKey = cacheCfg.active
+    ? makeResponseCacheKey({
+        provider: targetProvider,
+        model,
+        prompt,
+        sessionId,
+      })
+    : '';
+  if (cacheCfg.active) {
+    const hit = getCachedChatResponse(cacheKey);
+    if (hit) {
+      return c.json(formatOpenAIResponse(reqId, model, hit.response, hit.usage));
+    }
   }
 
   const chatReq: ChatRequest = {
     prompt,
+    messages: prepared.effectiveMessages,
     model,
+    conversation_id: targetProvider === 'hermes' ? sessionId : undefined,
     stream: false,
     temperature: body.temperature,
     max_tokens: body.max_tokens,
   };
 
-  const result = await executeAgy(chatReq);
+  const result =
+    targetProvider === 'hermes'
+      ? await executeHermes(chatReq)
+      : await executeAgy(chatReq);
 
   if (!result.success && result.error) {
     return c.json(
       {
         error: {
           message: result.error,
-          type: 'agy_error',
+          type: targetProvider === 'hermes' ? 'hermes_error' : 'agy_error',
         },
       },
       500
     );
   }
+
+  if (cacheCfg.active) {
+    setCachedChatResponse(cacheKey, result, cacheCfg.ttlSeconds);
+  }
+  await recordConversationTurn({
+    sessionId,
+    userMessage: lastUserMsg,
+    assistantMessage: result.response,
+    provider: targetProvider,
+    model,
+    memoryOverride,
+  });
 
   return c.json(
     formatOpenAIResponse(reqId, model, result.response, result.usage)

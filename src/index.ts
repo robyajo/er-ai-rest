@@ -2,8 +2,16 @@ import { loadEnvFile } from 'node:process';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { warmAgyModelsCache } from './agy.js';
 import { getClientToken, verifyClientToken } from './auth.js';
-import { agyRouter, gatewayRouter, llamaRouter } from './routes/index.js';
+import { closeDb } from './db/index.js';
+import { getRawHermesConfig } from './hermes.js';
+import {
+  agyRouter,
+  gatewayRouter,
+  hermesRouter,
+  llamaRouter,
+} from './routes/index.js';
 import type { AuthScope } from './types.js';
 
 // Auto-load .env file if present
@@ -53,12 +61,13 @@ app.use('*', async (c, next) => {
 // Mount Modular Route Handlers
 app.route('/agy', agyRouter);
 app.route('/llama', llamaRouter);
+app.route('/hermes', hermesRouter);
 app.route('/', gatewayRouter);
 
 const port = Number(process.env.PORT) || 8060;
 const host = process.env.HOST || '0.0.0.0';
 
-serve(
+const server = serve(
   {
     fetch: app.fetch,
     port,
@@ -68,5 +77,17 @@ serve(
     console.log(
       `🚀 er-ai-rest server running on http://${info.address}:${info.port}`
     );
+    // Non-blocking warmup of AGY dynamic models and DB-backed Hermes config
+    warmAgyModelsCache();
+    getRawHermesConfig().catch(() => {});
   }
 );
+
+const shutdown = async () => {
+  server.close();
+  await closeDb().catch(() => {});
+  process.exit(0);
+};
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

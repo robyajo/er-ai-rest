@@ -1,14 +1,15 @@
-export type ProviderType = "agy" | "llamacpp" | "llama" | "auto";
+export type ProviderType = 'agy' | 'llamacpp' | 'llama' | 'hermes' | 'auto';
 
 export interface ChatRequest {
   prompt: string;
   messages?: OpenAIMessage[];
   chat_template_kwargs?: Record<string, any>;
   conversation_id?: string;
+  session_id?: string;
   model?: string;
   provider?: ProviderType;
-  effort?: "low" | "medium" | "high" | "xhigh" | "max";
-  mode?: "accept-edits" | "auto" | "plan";
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  mode?: 'accept-edits' | 'auto' | 'plan';
   dangerously_skip_permissions?: boolean;
   stream?: boolean;
   cwd?: string;
@@ -16,6 +17,8 @@ export interface ChatRequest {
   max_tokens?: number;
   top_p?: number;
   stop?: string | string[];
+  use_hermes_memory?: boolean;
+  use_cache?: boolean;
   [key: string]: any;
 }
 
@@ -34,10 +37,12 @@ export interface ChatResponse {
   };
   error?: string;
   provider?: string;
+  cached?: boolean;
+  memory_applied?: boolean;
 }
 
 export interface AgyStreamEvent {
-  event: "init" | "step_update" | "result";
+  event: 'init' | 'step_update' | 'result';
   conversation_id?: string;
   init?: {
     cwd: string;
@@ -64,7 +69,7 @@ export interface AgyStreamEvent {
 }
 
 export interface OpenAIMessage {
-  role: "system" | "user" | "assistant";
+  role: 'system' | 'user' | 'assistant';
   content: string;
   reasoning_content?: string;
   name?: string;
@@ -74,6 +79,8 @@ export interface OpenAIChatRequest {
   model?: string;
   messages: OpenAIMessage[];
   chat_template_kwargs?: Record<string, any>;
+  conversation_id?: string;
+  session_id?: string;
   stream?: boolean;
   temperature?: number;
   max_tokens?: number;
@@ -82,6 +89,8 @@ export interface OpenAIChatRequest {
   presence_penalty?: number;
   frequency_penalty?: number;
   provider?: ProviderType;
+  use_hermes_memory?: boolean;
+  use_cache?: boolean;
   [key: string]: any;
 }
 
@@ -102,15 +111,60 @@ export interface OpenAICompletionRequest {
 export interface ModelInfo {
   id: string;
   name: string;
-  provider: "agy" | "llamacpp";
+  provider: 'agy' | 'llamacpp' | 'hermes';
   description?: string;
 }
 
-export type AuthScope = 'all' | 'agy' | 'llamacpp';
+export type AuthScope = 'all' | 'agy' | 'llamacpp' | 'hermes';
 
 export interface AuthResult {
   authenticated: boolean;
   scope?: AuthScope;
   error?: string;
   statusCode?: 401 | 403;
+}
+
+export type HermesMemorySource = 'hermes_files' | 'neon_db' | 'hybrid';
+
+export interface HermesConfig {
+  id: string;
+  enabled: boolean;
+  memory_enabled: boolean;
+  conversation_memory_enabled: boolean;
+  hermes_provider_enabled: boolean;
+  hermes_home: string;
+  hermes_bin: string;
+  hermes_api_url: string | null;
+  hermes_api_key_configured: boolean;
+  hermes_api_key_preview: string | null;
+  hermes_model: string | null;
+  memory_source: HermesMemorySource;
+  auto_sync_hermes_memory: boolean;
+  sync_write_to_hermes: boolean;
+  response_cache_enabled: boolean;
+  response_cache_ttl_seconds: number;
+  max_history_messages: number;
+  memory_max_chars: number;
+  system_prompt_prefix: string | null;
+  updated_at: string;
+}
+
+export interface HermesConfigUpdate {
+  enabled?: boolean;
+  memory_enabled?: boolean;
+  conversation_memory_enabled?: boolean;
+  hermes_provider_enabled?: boolean;
+  hermes_home?: string;
+  hermes_bin?: string;
+  hermes_api_url?: string | null;
+  hermes_api_key?: string | null;
+  hermes_model?: string | null;
+  memory_source?: HermesMemorySource;
+  auto_sync_hermes_memory?: boolean;
+  sync_write_to_hermes?: boolean;
+  response_cache_enabled?: boolean;
+  response_cache_ttl_seconds?: number;
+  max_history_messages?: number;
+  memory_max_chars?: number;
+  system_prompt_prefix?: string | null;
 }

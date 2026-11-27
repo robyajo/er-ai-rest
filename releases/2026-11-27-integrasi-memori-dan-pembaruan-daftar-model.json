@@ -1,0 +1,37 @@
+{
+  "project": {
+    "name": "Er AI Rest"
+  },
+  "date": "2026-11-27",
+  "type": "feature",
+  "title": {
+    "id": "Integrasi Memori Asisten Pribadi Opsional & Daftar Model Terbaru",
+    "en": "Optional Personal Assistant Memory Integration & Updated AI Model Catalog"
+  },
+  "body": {
+    "id": "Penambahan pengaturan memori percakapan dan profil pengguna yang bersifat opsional untuk mempercepat respons dan menjaga kesinambungan obrolan tanpa perlu mengulang konteks, disertai pembaruan katalog model kecerdasan artifisial.",
+    "en": "Added optional conversation memory and user profile settings to speed up responses and maintain chat continuity without repeating context, along with an updated artificial intelligence model catalog."
+  },
+  "items": [
+    {
+      "type": "new",
+      "id": "Dukungan memori percakapan dan profil pengguna yang bersifat opsional serta dapat diaktifkan, dinonaktifkan, atau disesuaikan kapan saja.",
+      "en": "Optional conversation memory and user profile support that can be enabled, disabled, or customized at any time."
+    },
+    {
+      "type": "new",
+      "id": "Penyimpanan pengaturan dan riwayat percakapan secara persisten di layanan awan agar asisten mengingat konteks pembicaraan sebelumnya.",
+      "en": "Persistent cloud storage for settings and conversation history so the assistant remembers prior chat context."
+    },
+    {
+      "type": "improvement",
+      "id": "Opsi percepatan respons untuk pertanyaan berulang guna memangkas waktu tunggu pengguna.",
+      "en": "Optional fast-response caching for repeated prompts to reduce user wait times."
+    },
+    {
+      "type": "fix",
+      "id": "Perbaikan penemuan daftar model sehingga seluruh model terbaru termasuk seri Gemini 4 Hydrogen tampil lengkap.",
+      "en": "Fixed model catalog discovery so all latest models including the Gemini 4 Hydrogen series appear completely."
+    }
+  ]
+}

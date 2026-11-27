@@ -10,9 +10,11 @@ Turn your local Antigravity CLI or local GGUF models into an enterprise-grade AP
 
 - ⚡ **Lightweight & Blazing Fast:** Powered by Hono and Node.js.
 - 🧩 **Modular Route Architecture:**
-  - Dedicated `/agy/*` prefix for Antigravity cloud models.
+  - Dedicated `/agy/*` prefix for Antigravity cloud models (including Gemini 4 Hydrogen & Gemini 3.8 Flash).
   - Dedicated `/llama/*` prefix for llama.cpp local models.
+  - Optional `/hermes/*` prefix for Hermes memory, conversation continuity, and agent routing persisted in Neon Postgres (Drizzle ORM).
   - Unified `/v1/*` smart gateway routing automatically based on model.
+- 🧠 **Optional Hermes Memory & Faster Responses:** Connect local Hermes (`MEMORY.md`, `USER.md`, and session history) + Neon Postgres conversation memory and optional fast response caching — fully toggleable and configurable via API.
 - 🦙 **Dual-Engine Support:** Seamlessly route between **Google Antigravity (`agy`)** and **llama.cpp** (local GGUF models via server or CLI).
 - 🛡️ **Role-Based Token Segregation:** Dedicated `AGY_API_KEY` (cloud only), `LLAMA_API_KEY` (local only), and `API_KEY` (Master).
 - 🤖 **OpenAI API Compatible:** Exposes `/v1/chat/completions` and `/v1/models` so you can plug it directly into Chatbox, NextChat, Open WebUI, Cursor, or LangChain.

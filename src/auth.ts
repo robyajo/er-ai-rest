@@ -18,8 +18,9 @@ export function verifyClientToken(token: string | null): AuthResult {
     process.env.LLAMA_API_KEY ||
     process.env.API_KEY_LLAMA ||
     process.env.LLAMACPP_API_KEY;
+  const hermesKey = process.env.HERMES_CLIENT_API_KEY || process.env.API_KEY_HERMES;
 
-  const anyAuthEnabled = Boolean(masterKey || agyKey || llamaKey);
+  const anyAuthEnabled = Boolean(masterKey || agyKey || llamaKey || hermesKey);
   if (!anyAuthEnabled) {
     return { authenticated: true, scope: 'all' };
   }
@@ -44,6 +45,10 @@ export function verifyClientToken(token: string | null): AuthResult {
     return { authenticated: true, scope: 'llamacpp' };
   }
 
+  if (hermesKey && token === hermesKey) {
+    return { authenticated: true, scope: 'hermes' };
+  }
+
   return {
     authenticated: false,
     error: 'Unauthorized: Invalid API key',
@@ -53,7 +58,7 @@ export function verifyClientToken(token: string | null): AuthResult {
 
 export function isScopeAllowedForProvider(
   scope: AuthScope | undefined,
-  targetProvider: 'agy' | 'llamacpp'
+  targetProvider: 'agy' | 'llamacpp' | 'hermes'
 ): boolean {
   if (!scope || scope === 'all') return true;
   return scope === targetProvider;
@@ -61,13 +66,16 @@ export function isScopeAllowedForProvider(
 
 export function getForbiddenMessage(
   scope: AuthScope,
-  targetProvider: 'agy' | 'llamacpp'
+  targetProvider: 'agy' | 'llamacpp' | 'hermes'
 ): string {
   if (scope === 'llamacpp' && targetProvider === 'agy') {
     return 'Forbidden: Your API key is restricted to llama.cpp (local models) and cannot access Antigravity (cloud) models.';
   }
   if (scope === 'agy' && targetProvider === 'llamacpp') {
     return 'Forbidden: Your API key is restricted to Antigravity models and cannot access llama.cpp (local models).';
+  }
+  if (targetProvider === 'hermes') {
+    return 'Forbidden: Your API key does not have access to Hermes integration endpoints.';
   }
   return 'Forbidden: Access to this provider is not permitted with your API key.';
 }
