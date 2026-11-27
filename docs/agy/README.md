@@ -42,6 +42,10 @@ Endpoint di bawah `/agy/*` dilindungi token autentikasi. Anda dapat menggunakan:
 
 ## 🧠 Daftar Model yang Didukung
 
+- `gemini-4-hydrogen-high` *(Google Antigravity Gemini 4 Hydrogen - High)*
+- `gemini-4-hydrogen-xhigh` *(Extra-High reasoning)*
+- `gemini-4-hydrogen-medium`
+- `gemini-4-hydrogen-low`
 - `gemini-3.8-flash-high` *(Default, kecepatan sangat tinggi + penalaran mendalam)*
 - `gemini-3.8-flash-medium`
 - `gemini-3.8-flash-low`

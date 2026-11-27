@@ -152,6 +152,16 @@ async function runTestSuite() {
   const rHealth = await executeRequest('GET', '/health');
   record('Public', 'System Health Check', 'GET', '/health', 200, rHealth, (r) => r.data?.status === 'ok');
 
+  const rDocs = await executeRequest('GET', '/docs');
+  record('Public', 'Interactive Web Docs (/docs)', 'GET', '/docs', 200, rDocs, (r) =>
+    typeof r.rawText === 'string' && r.rawText.includes('Er AI Rest')
+  );
+
+  const rOpenApi = await executeRequest('GET', '/openapi.json');
+  record('Public', 'OpenAPI 3.1 Spec (/openapi.json)', 'GET', '/openapi.json', 200, rOpenApi, (r) =>
+    r.data?.openapi === '3.1.0'
+  );
+
   // 2. AUTHENTICATION & SECURITY ENFORCEMENT
   console.log(`\n${colors.bold}${colors.yellow}2. Authentication Enforcement${colors.reset}`);
   const rNoAuth = await executeRequest('GET', '/v1/models');

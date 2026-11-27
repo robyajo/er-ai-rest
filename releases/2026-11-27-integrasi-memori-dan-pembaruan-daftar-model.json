@@ -9,8 +9,8 @@
     "en": "Optional Personal Assistant Memory Integration & Updated AI Model Catalog"
   },
   "body": {
-    "id": "Penambahan pengaturan memori percakapan dan profil pengguna yang bersifat opsional untuk mempercepat respons dan menjaga kesinambungan obrolan tanpa perlu mengulang konteks, disertai pembaruan katalog model kecerdasan artifisial.",
-    "en": "Added optional conversation memory and user profile settings to speed up responses and maintain chat continuity without repeating context, along with an updated artificial intelligence model catalog."
+    "id": "Penambahan pengaturan memori percakapan dan profil pengguna yang bersifat opsional untuk mempercepat respons dan menjaga kesinambungan obrolan tanpa perlu mengulang konteks, disertai pembaruan katalog model kecerdasan artifisial dan halaman dokumentasi interaktif.",
+    "en": "Added optional conversation memory and user profile settings to speed up responses and maintain chat continuity without repeating context, along with an updated artificial intelligence model catalog and interactive documentation page."
   },
   "items": [
     {
@@ -22,6 +22,11 @@
       "type": "new",
       "id": "Penyimpanan pengaturan dan riwayat percakapan secara persisten di layanan awan agar asisten mengingat konteks pembicaraan sebelumnya.",
       "en": "Persistent cloud storage for settings and conversation history so the assistant remembers prior chat context."
+    },
+    {
+      "type": "new",
+      "id": "Penyediaan halaman dokumentasi web interaktif serta panel kontrol pengaturan memori langsung dari peramban.",
+      "en": "Added an interactive web documentation page and browser-based memory settings control panel."
     },
     {
       "type": "improvement",

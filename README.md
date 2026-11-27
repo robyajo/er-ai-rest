@@ -25,8 +25,10 @@ Turn your local Antigravity CLI or local GGUF models into an enterprise-grade AP
 
 ## 📚 Documentation & Modules
 
+- **[🌐 Interactive Web API Docs (`/docs` & `/openapi.json`)](http://localhost:8060/docs)** — Halaman dokumentasi web interaktif + panel pengaturan Hermes & Neon DB langsung di browser.
 - **[☁️ Antigravity Module Guide (`/agy/*`)](./docs/agy/README.md)**
 - **[🦙 llama.cpp Module Guide (`/llama/*`)](./docs/llama/README.md)**
+- **[🧠 Hermes Memory & Neon Postgres Guide (`/hermes/*`)](./docs/hermes/README.md)**
 - **[🔑 API Key Setup & Role Separation Guide](./docs/API_KEY_SETUP.md)**
 - **[📱 Client Integration Guide (Python, Node.js, Chatbox, NextChat)](./docs/CLIENT_INTEGRATION.md)**
 - **[📑 Docs Overview (Daftar Isi Dokumentasi)](./docs/README.md)**

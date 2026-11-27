@@ -8,9 +8,12 @@ Selamat datang di pusat dokumentasi **`er-ai-rest`** — Gateway REST & OpenAI-C
 
 ### 1. Modul Mesin AI (Modular Architecture)
 - **[☁️ Antigravity (agy) Guide (`/agy/*`)](./agy/README.md)**
-  Panduan lengkap endpoint cloud berkecepatan tinggi dengan model Gemini 3.8 Flash, Claude Sonnet 4.6, dan GPT-OSS 120B serta kontrol parameter penalaran (*reasoning effort*).
+  Panduan lengkap endpoint cloud berkecepatan tinggi dengan model Gemini 4 Hydrogen, Gemini 3.8 Flash, Claude Sonnet 4.6, dan GPT-OSS 120B serta kontrol parameter penalaran (*reasoning effort*).
 - **[🦙 llama.cpp Guide (`/llama/*`)](./llama/README.md)**
   Panduan lengkap endpoint model lokal mandiri (offline) berkecepatan tinggi (~300ms) dengan biner llama.cpp, direct streaming, pelengkap teks OpenAI (`/completions`), dan kontrol mode berpikir.
+- **[🧠 Hermes Memory & Neon Postgres Guide (`/hermes/*`)](./hermes/README.md)**
+  Panduan integrasi opsional memori Hermes (`USER.md` & `MEMORY.md`), riwayat percakapan berkelanjutan (`conversation_id`), cache respons cepat, dan penyimpanan konfigurasi di Neon Postgres (Drizzle ORM).
+- **🌐 Halaman Dokumentasi Web Interaktif:** `GET /docs` & spesifikasi `GET /openapi.json` (tersedia langsung saat server berjalan).
 
 ---
 

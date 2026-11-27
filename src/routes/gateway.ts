@@ -148,6 +148,8 @@ gatewayRouter.get('/', async (c) => {
         route_prefix: '/',
         description: 'Unified smart gateway with dynamic multi-engine routing',
         endpoints: [
+          'GET /docs',
+          'GET /openapi.json',
           'GET /models',
           'GET /v1/models',
           'GET /api/models',

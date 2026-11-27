@@ -8,6 +8,7 @@ import { closeDb } from './db/index.js';
 import { getRawHermesConfig } from './hermes.js';
 import {
   agyRouter,
+  docsRouter,
   gatewayRouter,
   hermesRouter,
   llamaRouter,
@@ -34,7 +35,12 @@ app.use('*', cors());
 
 // API Key Authentication Middleware with Provider Separation
 app.use('*', async (c, next) => {
-  if (c.req.path === '/' || c.req.path === '/health') {
+  if (
+    c.req.path === '/' ||
+    c.req.path === '/health' ||
+    c.req.path === '/docs' ||
+    c.req.path === '/openapi.json'
+  ) {
     return next();
   }
 
@@ -62,6 +68,7 @@ app.use('*', async (c, next) => {
 app.route('/agy', agyRouter);
 app.route('/llama', llamaRouter);
 app.route('/hermes', hermesRouter);
+app.route('/', docsRouter);
 app.route('/', gatewayRouter);
 
 const port = Number(process.env.PORT) || 8060;
