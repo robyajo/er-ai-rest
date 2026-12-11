@@ -1,4 +1,4 @@
-export type ProviderType = 'agy' | 'llamacpp' | 'llama' | 'hermes' | 'auto';
+export type ProviderType = 'agy' | 'llamacpp' | 'llama' | 'hermes' | 'router' | 'auto';
 
 export interface ChatRequest {
   prompt: string;
@@ -111,11 +111,11 @@ export interface OpenAICompletionRequest {
 export interface ModelInfo {
   id: string;
   name: string;
-  provider: 'agy' | 'llamacpp' | 'hermes';
+  provider: 'agy' | 'llamacpp' | 'hermes' | 'router';
   description?: string;
 }
 
-export type AuthScope = 'all' | 'agy' | 'llamacpp' | 'hermes';
+export type AuthScope = 'all' | 'agy' | 'llamacpp' | 'hermes' | 'router';
 
 export interface AuthResult {
   authenticated: boolean;

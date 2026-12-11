@@ -44,6 +44,16 @@ import {
   formatOpenAIResponse,
   messagesToPrompt,
 } from '../openai.js';
+import {
+  executeRouter,
+  executeRouterStream,
+  fetchRouterDynamicModels,
+  forwardRouterChatCompletions,
+  getRouterComboName,
+  getRouterSyncStatus,
+  isNineRouterReachable,
+  isRouterTarget,
+} from '../router9.js';
 import type {
   AuthScope,
   ChatRequest,
@@ -61,11 +71,12 @@ type Env = {
 
 export const gatewayRouter = new Hono<Env>();
 
-// Helper: Dynamically discover all live models from Antigravity, llama.cpp, and optional Hermes
+// Helper: Dynamically discover all live models from Antigravity, llama.cpp, 9Router/OpenRouter, and optional Hermes
 export async function getAllAvailableModels(fresh = false): Promise<ModelInfo[]> {
-  const [agyModels, llamaModels, hermesCfg] = await Promise.all([
+  const [agyModels, llamaModels, routerModels, hermesCfg] = await Promise.all([
     fetchAgyDynamicModels(fresh),
     fetchLlamaDynamicModels(fresh),
+    fetchRouterDynamicModels(fresh),
     getRawHermesConfig(),
   ]);
 
@@ -74,6 +85,9 @@ export async function getAllAvailableModels(fresh = false): Promise<ModelInfo[]>
     modelsMap.set(m.id, m);
   }
   for (const m of llamaModels) {
+    modelsMap.set(m.id, m);
+  }
+  for (const m of routerModels) {
     modelsMap.set(m.id, m);
   }
   if (hermesCfg.enabled && hermesCfg.hermesProviderEnabled) {
@@ -87,18 +101,20 @@ export async function getAllAvailableModels(fresh = false): Promise<ModelInfo[]>
 
 // GET / — Service Info & Architecture Overview
 gatewayRouter.get('/', async (c) => {
-  const [llamaServerUp, dbHealth, hermesCfg] = await Promise.all([
+  const [llamaServerUp, nineRouterUp, dbHealth, hermesCfg] = await Promise.all([
     isLlamaServerReachable(),
+    isNineRouterReachable(),
     checkDbHealth(),
     getRawHermesConfig(),
   ]);
   const localGgufs = scanAllLocalGgufFiles();
+  const routerStatus = getRouterSyncStatus();
 
   return c.json({
     service: 'er-ai-rest',
     description:
-      'Universal REST & OpenAI-compatible API gateway for Antigravity (Cloud), llama.cpp (Local GGUF), and optional Hermes Memory/Agent',
-    version: '1.6.0',
+      'Universal REST & OpenAI-compatible API gateway for Antigravity (Cloud), llama.cpp (Local GGUF), 9Router/OpenRouter Free Combo, and optional Hermes Memory/Agent',
+    version: '1.7.0',
     modules: {
       antigravity: {
         route_prefix: '/agy',
@@ -144,6 +160,18 @@ gatewayRouter.get('/', async (c) => {
           'POST /hermes/v1/chat/completions',
         ],
       },
+      router: {
+        route_prefix: '/router',
+        description: '9Router & OpenRouter live free models discovery and auto-synced free-combo routing',
+        endpoints: [
+          'GET /router/status',
+          'GET /router/models',
+          'GET /router/v1/models',
+          'POST /router/sync',
+          'POST /router/api/chat',
+          'POST /router/v1/chat/completions',
+        ],
+      },
       unified_gateway: {
         route_prefix: '/',
         description: 'Unified smart gateway with dynamic multi-engine routing',
@@ -182,6 +210,12 @@ gatewayRouter.get('/', async (c) => {
         memory_enabled: hermesCfg.memoryEnabled,
         provider_enabled: hermesCfg.hermesProviderEnabled,
       },
+      router: {
+        nine_router_connected: nineRouterUp,
+        combo_name: getRouterComboName(),
+        cached_models_count: routerStatus.cached_models_count,
+        last_synced_at: routerStatus.last_sync?.synced_at || null,
+      },
     },
     database: dbHealth,
   });
@@ -189,11 +223,13 @@ gatewayRouter.get('/', async (c) => {
 
 // GET /health — Health check
 gatewayRouter.get('/health', async (c) => {
-  const [llamaServerUp, dbHealth, hermesCfg] = await Promise.all([
+  const [llamaServerUp, nineRouterUp, dbHealth, hermesCfg] = await Promise.all([
     isLlamaServerReachable(),
+    isNineRouterReachable(),
     checkDbHealth(),
     getRawHermesConfig(),
   ]);
+  const routerStatus = getRouterSyncStatus();
 
   return c.json({
     service: 'er-ai-rest',
@@ -202,6 +238,11 @@ gatewayRouter.get('/health', async (c) => {
     providers: {
       agy: true,
       llamacpp_server: llamaServerUp,
+      router: {
+        nine_router_connected: nineRouterUp,
+        combo_name: getRouterComboName(),
+        combo_models_count: routerStatus.combo_models.length,
+      },
       hermes: {
         enabled: hermesCfg.enabled,
         memory_enabled: hermesCfg.memoryEnabled,
@@ -287,6 +328,7 @@ gatewayRouter.get('/api/models', async (c) => {
 
   const agyCount = models.filter((m) => m.provider === 'agy').length;
   const llamaCount = models.filter((m) => m.provider === 'llamacpp').length;
+  const routerCount = models.filter((m) => m.provider === 'router').length;
   const hermesCount = models.filter((m) => m.provider === 'hermes').length;
 
   return c.json({
@@ -296,6 +338,7 @@ gatewayRouter.get('/api/models', async (c) => {
     breakdown: {
       antigravity: { count: agyCount, source: 'agy_models_cli_live' },
       llamacpp: { count: llamaCount, source: 'local_gguf_and_server_discovery' },
+      router: { count: routerCount, source: 'openrouter_and_9router_live_discovery' },
       hermes: { count: hermesCount, source: 'optional_hermes_agent' },
     },
     models,
@@ -329,6 +372,8 @@ gatewayRouter.get('/v1/models', async (c) => {
           ? 'llama.cpp'
           : m.provider === 'hermes'
           ? 'hermes-agent'
+          : m.provider === 'router'
+          ? '9router'
           : 'google-antigravity',
       name: m.name,
       description: m.description,
@@ -341,9 +386,12 @@ function resolveTargetProvider(
   scope: AuthScope,
   model?: string,
   provider?: string
-): 'agy' | 'llamacpp' | 'hermes' {
+): 'agy' | 'llamacpp' | 'hermes' | 'router' {
   if (isHermesTarget(model, provider) || scope === 'hermes') {
     return 'hermes';
+  }
+  if (isRouterTarget(model, provider) || scope === 'router') {
+    return 'router';
   }
   if (isLlamaCppTarget(model, provider) || scope === 'llamacpp') {
     return 'llamacpp';
@@ -453,6 +501,8 @@ gatewayRouter.post('/api/chat', async (c) => {
         await executeLlamaCppStream(effectiveBody, onDelta, onDone, onError);
       } else if (targetProvider === 'hermes') {
         await executeHermesStream(effectiveBody, onDelta, onDone, onError);
+      } else if (targetProvider === 'router') {
+        await executeRouterStream(effectiveBody, onDelta, onDone, onError);
       } else {
         await executeAgyStream(effectiveBody, onDelta, onDone, onError);
       }
@@ -480,6 +530,8 @@ gatewayRouter.post('/api/chat', async (c) => {
       ? await executeLlamaCpp(effectiveBody)
       : targetProvider === 'hermes'
       ? await executeHermes(effectiveBody)
+      : targetProvider === 'router'
+      ? await executeRouter(effectiveBody)
       : await executeAgy(effectiveBody);
 
   if (result.success && result.response) {
@@ -550,6 +602,36 @@ gatewayRouter.post('/v1/chat/completions', async (c) => {
 
   const lastUserMsg =
     [...body.messages].reverse().find((m) => m.role === 'user')?.content || '';
+
+  // High-performance direct proxy for 9Router / OpenRouter free combo targets
+  if (targetProvider === 'router') {
+    if (prepared.memoryApplied) {
+      body.messages = prepared.effectiveMessages;
+    }
+    const response = await forwardRouterChatCompletions(c, body);
+
+    if (!body.stream && sessionId && response.ok && lastUserMsg) {
+      try {
+        const cloned = response.clone();
+        const data = (await cloned.json()) as any;
+        const assistantText =
+          data?.choices?.[0]?.message?.content ||
+          data?.choices?.[0]?.message?.reasoning_content ||
+          '';
+        if (assistantText) {
+          await recordConversationTurn({
+            sessionId,
+            userMessage: lastUserMsg,
+            assistantMessage: assistantText,
+            provider: 'router',
+            model: body.model || 'free-combo',
+            memoryOverride,
+          });
+        }
+      } catch {}
+    }
+    return response;
+  }
 
   // High-performance direct proxy for llama.cpp targets
   if (targetProvider === 'llamacpp') {

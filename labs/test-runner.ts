@@ -220,6 +220,28 @@ async function runTestSuite() {
     Array.isArray(r.data?.sessions)
   );
 
+  // 4c. 9ROUTER & OPENROUTER FREE COMBO ENDPOINTS
+  console.log(`\n${colors.bold}${colors.yellow}4c. Free Router & Auto-Sync Combo (/router/*)${colors.reset}`);
+  const rRouterStatus = await executeRequest('GET', '/router/status', MASTER_KEY);
+  record('Router', 'Router Status (/router/status)', 'GET', '/router/status', 200, rRouterStatus, (r) =>
+    r.data?.status !== undefined && r.data?.combo_name !== undefined
+  );
+
+  const rRouterSync = await executeRequest('POST', '/router/sync', MASTER_KEY, {});
+  record('Router', 'Force Sync Free Models (/router/sync)', 'POST', '/router/sync', 200, rRouterSync, (r) =>
+    r.data?.openrouter_free_count > 0 && r.data?.combo_models_count > 0
+  );
+
+  const rRouterModels = await executeRequest('GET', '/router/models', MASTER_KEY);
+  record('Router', 'Router Models (/router/models)', 'GET', '/router/models', 200, rRouterModels, (r) =>
+    Array.isArray(r.data?.models) && r.data.models.some((m: any) => m.id === 'free-combo')
+  );
+
+  const rRouterV1Models = await executeRequest('GET', '/router/v1/models', MASTER_KEY);
+  record('Router', 'Router OpenAI Models (/router/v1/models)', 'GET', '/router/v1/models', 200, rRouterV1Models, (r) =>
+    Array.isArray(r.data?.data) && r.data.data.some((m: any) => m.id === 'free-combo')
+  );
+
   // 5. MODULAR LLAMA.CPP ENDPOINTS
   console.log(`\n${colors.bold}${colors.yellow}5. Llama.cpp Modular Routes (/llama/*)${colors.reset}`);
   const rLlamaStatus = await executeRequest('GET', '/llama/status', MASTER_KEY);
@@ -285,6 +307,13 @@ async function runTestSuite() {
   // LLAMA token access to agy endpoint -> 403 Forbidden!
   const rLlamaKeyOnAgy = await executeRequest('GET', '/agy/v1/models', LLAMA_KEY);
   record('Role Isolation', 'Block LLAMA_API_KEY on /agy/v1/models', 'GET', '/agy/v1/models', 403, rLlamaKeyOnAgy);
+
+  // AGY / LLAMA tokens blocked from /router/* -> 403 Forbidden!
+  const rAgyKeyOnRouter = await executeRequest('GET', '/router/v1/models', AGY_KEY);
+  record('Role Isolation', 'Block AGY_API_KEY on /router/v1/models', 'GET', '/router/v1/models', 403, rAgyKeyOnRouter);
+
+  const rLlamaKeyOnRouter = await executeRequest('GET', '/router/v1/models', LLAMA_KEY);
+  record('Role Isolation', 'Block LLAMA_API_KEY on /router/v1/models', 'GET', '/router/v1/models', 403, rLlamaKeyOnRouter);
 
   // 7. SUMMARY REPORT
   const total = results.length;

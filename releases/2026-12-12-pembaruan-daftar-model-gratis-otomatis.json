@@ -1,0 +1,37 @@
+{
+  "project": {
+    "name": "Er AI Rest"
+  },
+  "date": "2026-12-12",
+  "type": "feature",
+  "title": {
+    "id": "Sinkronisasi Otomatis Daftar Model Gratis & Jalur Cadangan Terpadu",
+    "en": "Automatic Free AI Model Discovery & Unified Fallback Routing"
+  },
+  "body": {
+    "id": "Layanan kini mendukung penemuan otomatis seluruh model kecerdasan artifisial gratis yang mendukung penggunaan alat dan kapasitas konteks besar, sekaligus menyediakan jalur cadangan terpadu yang selalu diperbarui secara berkala.",
+    "en": "The service now automatically discovers all free artificial intelligence models that support tool usage and large context windows, while providing a unified fallback route that stays updated on a recurring schedule."
+  },
+  "items": [
+    {
+      "type": "new",
+      "id": "Penambahan layanan perutean khusus model gratis yang secara otomatis mengumpulkan model terbaru dengan dukungan konteks luas dan fitur alat.",
+      "en": "Added a dedicated free-model routing service that automatically gathers the latest models supporting wide context windows and tool capabilities."
+    },
+    {
+      "type": "new",
+      "id": "Penambahan opsi pembaruan daftar model secara berkala maupun pemicu pembaruan manual kapan saja tanpa menghentikan layanan.",
+      "en": "Added recurring automatic model list synchronization as well as an on-demand refresh option without interrupting service availability."
+    },
+    {
+      "type": "improvement",
+      "id": "Penggabungan daftar model gratis terbaru ke katalog terpadu dan halaman dokumentasi layanan interaktif agar mudah dipantau dan digunakan.",
+      "en": "Integrated the latest free model catalog into the unified listing and interactive documentation page for easier monitoring and usage."
+    },
+    {
+      "type": "fix",
+      "id": "Penyaringan otomatis model berkapasitas kecil dan non-percakapan agar percakapan asisten tidak terhenti karena batas konteks.",
+      "en": "Added automatic filtering of low-capacity and non-conversational models so assistant conversations no longer fail due to context limits."
+    }
+  ]
+}

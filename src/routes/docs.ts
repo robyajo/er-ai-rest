@@ -6,9 +6,9 @@ const openApiSpec = {
   openapi: '3.1.0',
   info: {
     title: 'Er AI Rest API',
-    version: '1.6.0',
+    version: '1.7.0',
     description:
-      'REST & OpenAI-compatible AI Gateway for Google Antigravity CLI (agy), llama.cpp (local GGUF), and optional Hermes Memory/Agent persisted in Neon Postgres.',
+      'REST & OpenAI-compatible AI Gateway for Google Antigravity CLI (agy), llama.cpp (local GGUF), 9Router/OpenRouter Free Combo, and optional Hermes Memory/Agent persisted in Neon Postgres.',
   },
   servers: [
     { url: 'https://er-ai-api.mooo.com', description: 'Production VPS' },
@@ -86,6 +86,12 @@ const openApiSpec = {
     '/hermes/v1/models': { get: { summary: 'Hermes OpenAI model list', tags: ['Hermes & Memory'] } },
     '/hermes/api/chat': { post: { summary: 'Direct Hermes Agent chat', tags: ['Hermes & Memory'] } },
     '/hermes/v1/chat/completions': { post: { summary: 'OpenAI-compatible Hermes Agent chat completions', tags: ['Hermes & Memory'] } },
+    '/router/status': { get: { summary: '9Router & OpenRouter free-combo sync status', tags: ['Free Router'] } },
+    '/router/models': { get: { summary: 'Live discovered free models and combo list', tags: ['Free Router'] } },
+    '/router/v1/models': { get: { summary: 'OpenAI-compatible 9Router & OpenRouter free models', tags: ['Free Router'] } },
+    '/router/sync': { post: { summary: 'Force live refresh & combo sync from OpenRouter and 9Router', tags: ['Free Router'] } },
+    '/router/api/chat': { post: { summary: 'Native chat via 9Router/OpenRouter free combo', tags: ['Free Router'] } },
+    '/router/v1/chat/completions': { post: { summary: 'OpenAI Chat Completions via 9Router/OpenRouter free combo', tags: ['Free Router'] } },
   },
 };
 
@@ -251,7 +257,8 @@ const docsHtml = `<!DOCTYPE html>
         <a href="#endpoints-agy">5. Endpoint Antigravity (/agy)</a>
         <a href="#endpoints-llama">6. Endpoint llama.cpp (/llama)</a>
         <a href="#endpoints-hermes">7. Endpoint Hermes (/hermes)</a>
-        <a href="#examples">8. Contoh Kode &amp; Header</a>
+        <a href="#endpoints-router">8. Endpoint Free Router (/router)</a>
+        <a href="#examples">9. Contoh Kode &amp; Header</a>
       </nav>
 
       <div>
@@ -418,8 +425,22 @@ const docsHtml = `<!DOCTYPE html>
           </table>
         </section>
 
+        <section id="endpoints-router" class="card">
+          <h2>8. Endpoint Free Router &amp; Auto Combo (<code>/router/*</code>)</h2>
+          <p class="sub">Penemuan model gratis live dari OpenRouter (<code>:free</code> dengan dukungan tools &amp; konteks ≥64K) dan provider aktif 9Router (<code>cf</code>, <code>nvidia</code>, <code>oc</code>, <code>gemini</code>), tersinkronisasi otomatis ke combo <code>free-combo</code>.</p>
+          <table>
+            <thead><tr><th>Method</th><th>Path</th><th>Keterangan</th></tr></thead>
+            <tbody>
+              <tr><td><span class="pill GET">GET</span></td><td><code>/router/status</code></td><td>Status koneksi 9Router dan ringkasan sinkronisasi combo model gratis terakhir.</td></tr>
+              <tr><td><span class="pill GET">GET</span></td><td><code>/router/models</code> &amp; <code>/router/v1/models</code></td><td>Daftar model gratis live &amp; combo (<code>?fresh=true</code> untuk sinkronisasi ulang langsung).</td></tr>
+              <tr><td><span class="pill POST">POST</span></td><td><code>/router/sync</code></td><td>Memicu sinkronisasi paksa katalog OpenRouter gratis + model aktif 9Router ke combo.</td></tr>
+              <tr><td><span class="pill POST">POST</span></td><td><code>/router/api/chat</code> &amp; <code>/router/v1/chat/completions</code></td><td>Chat/OpenAI proxy langsung lewat combo gratis (<code>model: "free-combo"</code>) atau model spesifik.</td></tr>
+            </tbody>
+          </table>
+        </section>
+
         <section id="examples" class="card">
-          <h2>8. Contoh Penggunaan &amp; Kontrol Per-Request</h2>
+          <h2>9. Contoh Penggunaan &amp; Kontrol Per-Request</h2>
           <p class="sub">Gunakan header <code>X-Hermes-Memory: true|false</code> atau field body <code>use_hermes_memory</code> &amp; <code>conversation_id</code> untuk mengatur memori secara fleksibel di tiap panggilan.</p>
 <pre><code># 1. Aktifkan memori Hermes &amp; simpan ke Neon Postgres
 curl -X PUT http://localhost:8060/hermes/config \\

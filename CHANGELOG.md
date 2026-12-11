@@ -4,6 +4,18 @@ Semua perubahan penting pada proyek **`er-ai-rest`** didokumentasikan dalam berk
 
 ---
 
+## [1.7.0] — 2026-12-12
+
+### 🚀 Ditambahkan (Added)
+- **Modul Free Router & Auto-Sync Combo (`/router/*`)**:
+  - Penemuan model gratis secara live dari OpenRouter (`https://openrouter.ai/api/v1/models`, filter `:free` / `openrouter/free` dengan `supported_parameters` mengandung `tools` dan `context_length >= 64000`) serta dari 9Router aktif (`openrouter`, `cf`, `nvidia`, `oc`, `gemini`).
+  - Rute baru `GET /router/status`, `GET /router/models`, `GET /router/v1/models`, `POST /router/sync`, `POST /router/api/chat`, dan `POST /router/v1/chat/completions`.
+  - Penambahan `free-combo` dan model router ke endpoint terpadu (`/models`, `/v1/models`, `/api/models`, `/api/chat`, `/v1/chat/completions`).
+  - Sinkronisasi berkala otomatis setiap 6 jam (serta opsional sinkronisasi langsung ke database SQLite 9Router saat `NINE_ROUTER_DB_PATH` diatur).
+  - Pembaruan dokumentasi `/docs`, `/openapi.json`, dan skenario uji otomatis `labs/test-runner.ts`.
+
+---
+
 ## [1.5.0] — 2026-11-02
 
 ### 🚀 Ditambahkan (Added)

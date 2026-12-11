@@ -6,12 +6,14 @@ import { warmAgyModelsCache } from './agy.js';
 import { getClientToken, verifyClientToken } from './auth.js';
 import { closeDb } from './db/index.js';
 import { getRawHermesConfig } from './hermes.js';
+import { startRouterAutoSync } from './router9.js';
 import {
   agyRouter,
   docsRouter,
   gatewayRouter,
   hermesRouter,
   llamaRouter,
+  router9Router,
 } from './routes/index.js';
 import type { AuthScope } from './types.js';
 
@@ -68,6 +70,7 @@ app.use('*', async (c, next) => {
 app.route('/agy', agyRouter);
 app.route('/llama', llamaRouter);
 app.route('/hermes', hermesRouter);
+app.route('/router', router9Router);
 app.route('/', docsRouter);
 app.route('/', gatewayRouter);
 
@@ -84,9 +87,10 @@ const server = serve(
     console.log(
       `🚀 er-ai-rest server running on http://${info.address}:${info.port}`
     );
-    // Non-blocking warmup of AGY dynamic models and DB-backed Hermes config
+    // Non-blocking warmup of AGY dynamic models, DB-backed Hermes config, and 9Router/OpenRouter free combo sync
     warmAgyModelsCache();
     getRawHermesConfig().catch(() => {});
+    startRouterAutoSync();
   }
 );
 

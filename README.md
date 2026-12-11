@@ -13,6 +13,7 @@ Turn your local Antigravity CLI or local GGUF models into an enterprise-grade AP
   - Dedicated `/agy/*` prefix for Antigravity cloud models (including Gemini 4 Hydrogen & Gemini 3.8 Flash).
   - Dedicated `/llama/*` prefix for llama.cpp local models.
   - Optional `/hermes/*` prefix for Hermes memory, conversation continuity, and agent routing persisted in Neon Postgres (Drizzle ORM).
+  - Dedicated `/router/*` prefix for live OpenRouter `:free` & 9Router active model discovery with auto-synced `free-combo` routing.
   - Unified `/v1/*` smart gateway routing automatically based on model.
 - 🧠 **Optional Hermes Memory & Faster Responses:** Connect local Hermes (`MEMORY.md`, `USER.md`, and session history) + Neon Postgres conversation memory and optional fast response caching — fully toggleable and configurable via API.
 - 🦙 **Dual-Engine Support:** Seamlessly route between **Google Antigravity (`agy`)** and **llama.cpp** (local GGUF models via server or CLI).
@@ -105,6 +106,7 @@ LLAMA_MODEL_PATH=/path/to/your/model.gguf
 | :--- | :--- | :--- |
 | **Antigravity** | `POST /agy/v1/chat/completions`<br>`GET /agy/v1/models` | Rute khusus model cloud Antigravity |
 | **llama.cpp** | `POST /llama/v1/chat/completions`<br>`GET /llama/v1/models`<br>`GET /llama/status` | Rute khusus model lokal GGUF offline |
+| **Free Router** | `POST /router/v1/chat/completions`<br>`GET /router/models`<br>`POST /router/sync` | Rute combo gratis live (OpenRouter `:free` + 9Router) |
 | **Unified Gateway** | `POST /v1/chat/completions`<br>`GET /v1/models`<br>`POST /api/chat`<br>`GET /health` | Rute pintar otomatis yang mengarahkan kueri berdasarkan model |
 
 ---
